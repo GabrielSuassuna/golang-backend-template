@@ -1,0 +1,76 @@
+services:
+  api:
+    image: registry.goldenclouddev.com.br/template/api:latest
+    build: .
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    profiles:
+      - all
+    depends_on:
+      database:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    networks:
+      - backend
+
+  database:
+    image: postgres:16.3
+    ports:
+      - "${DATABASE_PORT:-5432}:5432"
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+    volumes:
+      - postgresql-data:/var/lib/postgresql/data
+    profiles:
+      - aux
+      - all
+    healthcheck:
+      test: ["CMD-SHELL", "sh -c 'pg_isready -U postgres -d postgres'"]
+      interval: 5s
+      timeout: 60s
+      retries: 5
+      start_period: 10s
+    networks:
+      - backend
+
+  db-migrations:
+    image: arigaio/atlas:latest
+    command: migrate apply --url 'postgres://postgres:postgres@database:5432/postgres?search_path=public&sslmode=disable'
+    volumes:
+      - ./migrations/:/migrations
+    profiles:
+      - tools
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - backend
+
+  mailpit:
+    image: "axllent/mailpit:latest"
+    ports:
+      - "${SEAS_EMAIL_PORT:-1025}:1025"
+      - "${FORWARD_MAILPIT_DASHBOARD_PORT:-8025}:8025"
+    environment:
+      MP_SMTP_AUTH: dev:password
+    command: --smtp-auth-allow-insecure
+    profiles:
+      - aux
+      - all
+    healthcheck:
+      interval: 5s
+      timeout: 60s
+      retries: 5
+      start_period: 5s
+      test: ["CMD", "nc", "-z", "localhost", "1025"]
+    networks:
+      - backend
+
+volumes:
+  postgresql-data:
+
+networks:
+  backend:
